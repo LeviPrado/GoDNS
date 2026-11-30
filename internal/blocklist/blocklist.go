@@ -1,42 +1,72 @@
 package blocklist
 
 import (
-	"bufio"
-	"bytes"
 	_ "embed"
+	"fmt"
+	"os"
 	"strings"
 )
 
 //go:embed default.txt
 var listaPadrao []byte
 
+// Blocklist guarda os domínios bloqueados. A lista é carregada na criação
+// e pode ser consultada por várias goroutines sem alterações posteriores.
 type Blocklist struct {
 	dominios map[string]struct{}
 }
 
+// Nova cria uma blocklist com a lista padrão embutida no programa.
 func Nova() *Blocklist {
+	return novaComDados(listaPadrao)
+}
+
+// Carregar usa a lista padrão quando caminho está vazio. Quando um caminho
+// é informado, carrega apenas esse arquivo e devolve eventuais erros de leitura.
+func Carregar(caminho string) (*Blocklist, error) {
+	if caminho == "" {
+		return Nova(), nil
+	}
+
+	dados, err := os.ReadFile(caminho)
+	if err != nil {
+		return nil, fmt.Errorf("carregar lista de bloqueio %q: %w", caminho, err)
+	}
+
+	return novaComDados(dados), nil
+}
+
+func novaComDados(dados []byte) *Blocklist {
 	b := &Blocklist{
 		dominios: make(map[string]struct{}),
 	}
-	b.carregarLista(listaPadrao)
+	b.carregarLista(dados)
 	return b
 }
 
 func (b *Blocklist) carregarLista(dados []byte) {
-	scanner := bufio.NewScanner(bytes.NewReader(dados))
-	for scanner.Scan() {
-		linha := strings.TrimSpace(scanner.Text())
-		if linha != "" && !strings.HasPrefix(linha, "#") {
-			b.dominios[strings.ToLower(linha)] = struct{}{}
+	for _, linha := range strings.Split(string(dados), "\n") {
+		linha = strings.TrimSpace(linha)
+		if linha == "" || strings.HasPrefix(linha, "#") {
+			continue
+		}
+
+		dominio := normalizarDominio(linha)
+		if dominio != "" {
+			b.dominios[dominio] = struct{}{}
 		}
 	}
 }
 
-// Bloqueado verifica se o domínio ou qualquer domínio pai está na lista
-func (b *Blocklist) Bloqueado(dominio string) bool {
-	dominio = strings.ToLower(strings.TrimSuffix(dominio, "."))
+func normalizarDominio(dominio string) string {
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(dominio), "."))
+}
 
-	for {
+// Bloqueado verifica se o domínio ou algum de seus domínios pais está na lista.
+func (b *Blocklist) Bloqueado(dominio string) bool {
+	dominio = normalizarDominio(dominio)
+
+	for dominio != "" {
 		if _, existe := b.dominios[dominio]; existe {
 			return true
 		}
