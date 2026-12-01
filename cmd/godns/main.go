@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"time"
 
 	"godns/internal/blocklist"
 	"godns/internal/cache"
 	"godns/internal/dnsmsg"
+	"godns/internal/stats"
 )
 
 var upstreamDNS = "1.1.1.1:53"
@@ -19,6 +21,8 @@ func main() {
 
 	bl := blocklist.Nova()
 	dnsCache := cache.Novo()
+	st := stats.Novo()
+	go st.Painel(time.Second, dnsCache.Tamanho)
 
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: *porta})
 	if err != nil {
@@ -41,28 +45,34 @@ func main() {
 
 		// Requisito: Uma goroutine por consulta
 		go func(p []byte, addr *net.UDPAddr) {
+			st.Pacote()
 			defer func() {
 				if r := recover(); r != nil {
+					st.Panic(fmt.Sprint(r))
 					log.Printf("Recuperado de pânico no pacote: %v", r)
 				}
 			}()
 
 			msg, err := dnsmsg.Parse(p)
 			if err != nil {
+				st.ErroPacote(err.Error())
 				return
 			}
 
 			// 1. Checagem de Blocklist
 			if bl.Bloqueado(msg.Dominio) {
+				st.Bloqueado(msg.Dominio)
 				conn.WriteToUDP(dnsmsg.RespostaBloqueada(msg), addr)
 				return
 			}
 
 			// 2. Checagem de Cache
 			if resp, hit := dnsCache.Obter(msg.Dominio, msg.Tipo, msg.ID); hit {
+				st.CacheHit()
 				conn.WriteToUDP(resp, addr)
 				return
 			}
+			st.CacheMiss()
 
 			// 3. Encaminhamento para Upstream
 			respUpstream, err := resolverUpstream(p)
