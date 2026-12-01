@@ -37,6 +37,13 @@ func (c *Cache) Obter(dominio string, tipo uint16, novoID uint16) ([]byte, bool)
 	return resp, true
 }
 
+// shortcut: conta também itens vencidos, que hoje nunca são apagados; muda sozinho quando a limpeza existir.
+func (c *Cache) Tamanho() int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return len(c.itens)
+}
+
 func (c *Cache) Salvar(dominio string, tipo uint16, resposta []byte, ttlSegundos uint32) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
