@@ -127,9 +127,12 @@ Rode duas vezes seguidas a mesma consulta para um domínio liberado (ex.: `examp
   dig @127.0.0.1 -p 8053 ads.doubleclick.net
   ```
 - **Windows (`nslookup`):**
+  O `nslookup` do Windows ignora a flag `-port` e sempre consulta a porta **53**. Para testar com ele, suba o servidor na porta `53` em um PowerShell aberto **como Administrador** (`go run ./cmd/godns -port 53`) e rode em outro terminal:
   ```powershell
-  nslookup -port=8053 example.com 127.0.0.1
+  nslookup example.com 127.0.0.1
+  nslookup ads.doubleclick.net 127.0.0.1
   ```
+  > É normal aparecer `Servidor: UnKnown` (pois `127.0.0.1` não tem registro reverso PTR) e `Não é resposta autoritativa`. Para domínios bloqueados, o retorno esperado é `Non-existent domain`.
 
 ## Como configurar o DNS no PC ou no celular
 
