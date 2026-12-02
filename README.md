@@ -20,7 +20,7 @@ GoDNS/
 ├── go.mod
 ├── cmd/
 │   ├── godns/
-│   │   └── main.go              # Servidor DNS UDP, flags, fluxo blocklist -> cache -> upstream e painel
+│   │   └── main.go              # Montagem da configuração, dos módulos e do painel
 │   └── cliente/
 │       ├── main.go              # Cliente DNS de terminal (-server, -domain, -type, -timeout)
 │       └── main_test.go         # Testes do cliente com servidor UDP simulado
@@ -36,14 +36,16 @@ GoDNS/
     │   ├── dnsmsg.go            # Parser, montagem de respostas, compressão de nomes e manipulação de TTL
     │   └── dnsmsg_test.go       # Testes unitários, fuzzing e benchmarks do protocolo
     ├── resolver/
-    │   └── upstream.go          # Pacote reservado para extração do resolvedor upstream
+    │   ├── upstream.go          # Consulta UDP com deadline e validação da resposta
+    │   └── upstream_test.go     # Respostas válidas e inválidas do upstream
     ├── server/
-    │   └── server.go            # Pacote reservado para extração do loop do servidor UDP
+    │   ├── server.go            # Laço UDP, bloqueio, cache, upstream e encerramento
+    │   └── server_test.go       # Fluxo de consulta, concorrência e encerramento
     └── stats/
         └── stats.go             # Contadores atômicos e painel no terminal
 ```
 
-> **Status de integração:** os módulos `config`, `server` e `resolver` já possuem sua estrutura criada; no `cmd/godns/main.go` atual, o servidor usa a flag `-port` (padrão `8053`), o upstream fixo `1.1.1.1:53` e a lista embutida em `internal/blocklist/default.txt`.
+> O servidor valida cada consulta, aplica a blocklist e consulta o cache. Quando precisa do upstream, usa um único prazo para conexão, escrita e leitura. Se a consulta externa falhar, o cliente recebe `SERVFAIL`. Ao receber Ctrl+C, o servidor conclui as consultas em andamento e fecha o socket.
 
 ## Pré-requisitos
 
@@ -64,6 +66,8 @@ Na raiz do repositório (`GoDNS/`), execute:
 ```bash
 go run ./cmd/godns -port 8053
 ```
+
+O upstream padrão é `1.1.1.1:53` e o timeout é de `2s`. Use `-upstream host:porta` e `-timeout 500ms` para trocá-los. A opção `-blocklist caminho` carrega uma lista do arquivo indicado.
 
 > Use uma porta alta como `8053` durante o desenvolvimento. A porta padrão do DNS (`53`) exige privilégios de administrador no Windows e de root no Linux/macOS (onde também pode estar ocupada pelo `systemd-resolved`).
 
@@ -117,7 +121,7 @@ go run ./cmd/cliente -server 127.0.0.1:8053 -domain ads.doubleclick.net -type A
 A saída mostrará `status: NXDOMAIN` e `;; nenhum registro na resposta`, pois `doubleclick.net` está em `internal/blocklist/default.txt`.
 
 **Testar o cache:**
-Rode duas vezes seguidas a mesma consulta para um domínio liberado (ex.: `example.com`). Na segunda execução, o tempo de resposta cai para menos de 1 ms e o contador `cache hit` sobe no painel do servidor.
+Rode duas vezes seguidas a mesma consulta para um domínio liberado (ex.: `example.com`). Enquanto a entrada estiver válida, o contador `cache hit` sobe no painel do servidor. O cliente recebe a resposta com o ID da segunda consulta.
 
 ### 3. Testar com ferramentas do sistema (opcional)
 
